@@ -19,8 +19,7 @@ function audio(){try{if(AC)return AC.resume();AC=new(window.AudioContext||webkit
 const SFX={get:[520,.09,'triangle'],make:[330,.18,'square'],hit:[110,.12,'sawtooth'],hurt:[70,.25,'sawtooth'],up:[780,.3,'sine']};
 function sfx(k){if(!AC||!CFG.vol)return;const[h,d,t]=SFX[k],o=AC.createOscillator(),v=AC.createGain(),n=AC.currentTime;o.type=t;o.frequency.value=h;v.gain.setValueAtTime(CFG.vol*.15,n);v.gain.exponentialRampToValueAtTime(.001,n+d);o.connect(v).connect(AC.destination);o.start(n);o.stop(n+d)}
 addEventListener('pointerdown',audio);addEventListener('keydown',audio);
-function farmTick(){if(S.wx>1&&S.barrel>=0)S.barrel=Math.min(FARM.cap,S.barrel+(S.wx==3?1/30:1/60));for(const p of S.plots){if(p.g<0)continue;if(S.wx==2)p.w=720;if(p.w>0&&S.wx!=3){p.w--;p.g=Math.min(FARM.grow,p.g+1)}}}
-function plotMenu(i){const p=S.plots[i];open(`<h3>菜圃 ${i+1}</h3>`+(p.g<0?'<p>空地。種下 1 份野菜，保持濕潤約 16 小時可收成。</p>'+btn('plant:'+i,'種植野菜',!have('greens')):`<p>生長 ${Math.floor(p.g/FARM.grow*100)}%，${p.w>0?'土壤濕潤':'土壤乾燥，停止生長'}${S.wx==3?'（颱風中不生長）':''}</p>`+(p.g>=FARM.grow?btn('harv:'+i,'收成'):btn('wat:'+i,'澆水',!have('water')))))}
+function farmTick(){if(S.wx>1&&S.barrel>=0)S.barrel=Math.min(FARM.cap,S.barrel+(S.wx==3?1/30:1/60));for(const p of S.plots){if(p.g<0)continue;if(S.wx==2)p.w=720;if(p.w>0&&S.wx!=3){p.w--;p.g=Math.min(grow(p),p.g+1)}}}
 function barrelMenu(){open('<h3>雨水桶</h3>'+(S.barrel<0?`<p>需要木材 ${have('wood')}/10、鐵礦 ${have('iron')}/2。雨天與颱風會自動集水。</p>`+btn('build','建造',!can(FARM.cost)):`<p>存水 ${Math.floor(S.barrel)}/${FARM.cap}</p>`+btn('draw','裝水',S.barrel<1)))}
 // 建築：危險度越高，遭遇率與稀有掉落越高
 const BLD=[{n:'便利商店',x:6,y:1,c:'#6f8579',d:1,l:'shop'},{n:'舊公寓',x:1,y:8,c:'#77706a',d:1,l:'flat'},{n:'五金行',x:17,y:3,c:'#8a7350',d:2,l:'tool'},{n:'廢棄工廠',x:5,y:17,c:'#7d5550',d:3,l:'plant'}];
@@ -60,8 +59,58 @@ function story(c){if(c=='claim'){const q=QUEST[S.q];if(!q||q[2](S)[0]<q[2](S)[1]
 if(c=='gift'){if(S.gd==day()||!have('soup'))return;pay({soup:1});S.gd=day();S.fav=Math.min(100,S.fav+8);sfx('get');return npcMenu()}
 if(c=='mend'){if(S.bike||!can(BIKE.cost))return;pay(BIKE.cost);S.bike=1;advance(60);sfx('make');log('我修好了腳踏車。');return bikeMenu()}
 const e=EVT[S.ev];if(!e||!can(e[3]))return;pay(e[3]);if(S.ev=='trader')give('batt',2);if(S.ev=='help')S.fav=Math.min(100,S.fav+10);S.ev=S.ev=='horde'?'held':'';sfx('get');msg('已處理事件');save(1);return eventMenu()}
+// 廚房與養殖場
+Object.assign(I,{egg:['雞蛋','🥚'],meat:['兔肉','🍖'],omelet:['野菜煎蛋','🍳'],stew:['兔肉燉湯','🥘']});
+Object.assign(COOK,{omelet:{egg:2,greens:1},stew:{meat:1,greens:2,water:1}});
+const PEN=[{n:'雞舍',a:'🐔',out:'egg',every:720,cap:6,cost:{wood:15,iron:3}},{n:'兔籠',a:'🐇',out:'meat',every:1440,cap:4,cost:{wood:10,iron:2}}];
+function ranchTick(){S.pens.forEach((p,i)=>{if(!p.n||p.f<=0||S.wx==3)return;p.f--;if(p.o<PEN[i].cap&&++p.p>=PEN[i].every){p.p=0;p.o++}})}
+function penMenu(i){const c=PEN[i],p=S.pens[i];open(`<h3>${c.n}</h3>`+(!p.n?`<p>需要 ${Object.entries(c.cost).map(([k,n])=>`${I[k][0]} ${have(k)}/${n}`).join('、')}。建好後會帶回 2 隻。</p>`+btn('pbuild:'+i,'建造（1 小時）',!can(c.cost)):`<p>${c.a}${c.a}　${p.f>0?`吃飽了，約 ${Math.ceil(p.f/60)} 小時後要再餵`:'餓了，停止生產'}${S.wx==3?'（颱風中停止生產）':''}<br>可收取：${I[c.out][0]} ${p.o}/${c.cap}</p>`+btn('feed:'+i,`餵食（野菜 1，持有 ${have('greens')}）`,p.f>240||!have('greens'))+btn('take:'+i,'收取',!p.o)))}
+function ranchAct(c,i){const d=PEN[i],p=S.pens[i];
+if(c=='pbuild'){if(p.n||!can(d.cost))return;pay(d.cost);p.n=1;advance(60);sfx('make');log(`我蓋好了${d.n}。`)}
+else if(c=='feed'){if(!p.n||p.f>240||!have('greens'))return;pay({greens:1});p.f=960;advance(5);sfx('get')}
+else{if(!p.o)return;const l=add(S.bag,d.out,p.o),got=p.o-l;p.o=l;if(!got)return msg('背包已滿');sfx('get');log(`我收到${I[d.out][0]} ×${got}。`);msg(`${I[d.out][0]} +${got}`)}
+save(1);penMenu(i)}
+function fillWater(){const n=Math.min(5,Math.floor(Math.max(0,S.barrel))),got=n-add(S.bag,'water',n);S.barrel-=got;msg(got?'清水 +'+got:S.barrel<1?'雨水桶沒有水':'背包已滿')}
+const SPOT={kitchen:{w:7,h:5,list:[[1,0,'爐灶','🔥',()=>craft(COOK,'廚房')],[3,0,'水槽（接雨水桶）','🚰',fillWater],[6,0,'食物櫃（共用倉庫）','🗄️',()=>store()],[3,3,'餐桌（休息一小時）','🍽️',()=>A('sit')],[7,3,'回走廊','🚪',()=>{S.scene='hall';S.z=3.5;S.cx=0}]]},
+ranch:{w:9,h:9,list:[[2,2,'雞舍','🐔',()=>penMenu(0)],[7,2,'兔籠','🐇',()=>penMenu(1)],[5,2,'土堆（挖培養土）','⛰️',dig],...[1,2,7,8].map((x,i)=>[x,5,'菜畦','',()=>plotMenu(4+i),4+i]),[5,9,'離開養殖場','🚪',()=>{if(rf=='out'){S.scene='out';S.x=4;S.y=3}else{S.scene='hall';S.z=3;S.cx=0}}]]}};
+let rf='hall';
+const spot=()=>SPOT[S.scene]?.list.map(o=>[Math.hypot(S.x-o[0],S.y-o[1]),o]).filter(a=>a[0]<1.4).sort((a,b)=>a[0]-b[0])[0]?.[1];
+const blocked=(x,y)=>SPOT[S.scene].list.some(o=>o[3]!='🚪'&&Math.hypot(o[0]-x,o[1]-y)<.6);
+function drawSpot(walk){const k=S.scene=='kitchen',{w,h,list}=SPOT[S.scene],X=w+1,Y=h+1;TW=Math.min(72,W/(k?8:11));OX=W/2-(X-Y)*TW/4;OY=H/2-(X+Y)*TW/8;
+if(k){const u=p=>[p[0],p[1]-TW*2];for(const[a,b,c]of[[iso(0,0),iso(X,0),'#8d9a8e'],[iso(0,0),iso(0,Y),'#6f7d73']])poly([a,b,u(b),u(a)],c)}
+for(let x=0;x<X;x++)for(let y=0;y<Y;y++)poly([iso(x,y),iso(x+1,y),iso(x+1,y+1),iso(x,y+1)],k?((x+y)%2?'#b9ae93':'#7e8a83'):(x*7+y*3)%5?'#7a6844':'#6d5d3d');
+const L=[[S.x+S.y,()=>{const p=iso(S.x+.5,S.y+.5);man(p[0],p[1],'#3f6f86',walk)}]];
+if(!k)for(let i=0;i<10;i++)for(const[x,y]of[[i,0],[0,i],[9.85,i],[i,9.85]])if(!(y>9&&x==5))L.push([x+y,()=>box(x,y,.15,.15,TW*.45,'#8d5f39')]);
+list.forEach(([x,y,name,ic,,bed],i)=>L.push([x+y,()=>{if(bed){const o=S.plots[bed],q=iso(x+.5,y+.5);box(x+.05,y+.05,.9,.9,o.s?8:2,o.s?(o.w>0||S.wx>1?'#4a3526':'#7a5a3c'):'#948a70');if(o.g>=0)emo(icon(o),q[0],q[1]-6,TW*.45);emo(o.s?name:'空地',q[0],q[1]-TW*.55,12);return}const p=iso(x+.5,y+.5),pen=!k&&i<2&&S.pens[i],tall=ic=='🗄️'?1.3:ic=='🚪'?.1:.55;
+if(!pen)box(x+.08,y+.08,.84,.84,TW*tall,{'🔥':'#4a4e52','🚰':'#7f9aa3','🗄️':'#8d5f39','🍽️':'#a9784b'}[ic]||'#5b3b2b');
+else if(pen.n)box(x-.1,y-.1,1.2,1.2,TW*.5,i?'#8a7350':'#9a5b45');else box(x,y,1,1,4,'#8d8a7a');
+const top=p[1]-TW*(pen?.6:tall);emo(pen&&!pen.n?'🔨':ic,p[0],top,TW*.45);if(pen&&pen.n){for(let j=0;j<2;j++)emo(PEN[i].a,p[0]+Math.sin(Date.now()/900+j*3+i)*TW*.6,p[1]+TW*(.45+j*.2),TW*.38);if(pen.o)emo(I[PEN[i].out][1]+'×'+pen.o,p[0],top-TW*.5,14)}
+emo(name.split('（')[0],p[0],top-TW*(pen&&pen.o?.9:.5),13)}]));
+L.sort((a,b)=>a[0]-b[0]).forEach(o=>o[1]())}
+// 種子、培養土、菜畦
+Object.assign(I,{soil:['培養土','🟤'],seed_g:['野菜種子','🫘'],seed_r:['蘿蔔種子','🌰'],seed_t:['番茄種子','🌱'],radish:['蘿蔔','🥕'],tomato:['番茄','🍅']});
+const CROP=[{seed:'seed_g',out:'greens',h:16,n:4},{seed:'seed_r',out:'radish',h:24,n:4},{seed:'seed_t',out:'tomato',h:32,n:5}];
+LOOT.shop.push(['seed_g',10],['seed_r',8],['seed_t',6]);
+const grow=p=>CROP[p.c||0].h*60,icon=p=>p.g>=grow(p)?I[CROP[p.c||0].out][1]:p.g>grow(p)/2?'🌿':'🌱';
+NODE.wild=['🌾',null,2];
+LOOT.wild=[['seed_g',50],['seed_r',30],['seed_t',20]];
+LOOT.junk.push(['seed_g',12],['seed_r',8],['seed_t',5]);LOOT.flat.push(['seed_r',8],['seed_t',8]);LOOT.mob.push(['seed_g',8],['seed_r',5],['seed_t',4]);
+const WILD=[[4,4],[6,4],[11,7]];
+function kit(){if(!S.nodes.some(n=>n.k=='wild'))for(const[x,y]of WILD)S.nodes.push({k:'wild',x,y,cd:0});if(S.kit)return;S.kit=1;for(const[id,n]of[['soil',8],['seed_g',4],['seed_r',3],['seed_t',2]])add(S.sh,id,n)}
+function plotMenu(i){const p=S.plots[i],c=CROP[p.c||0];let h;
+if(i>3&&!p.s)h=`<p>還沒有土。鋪 2 份培養土就能種菜（持有 ${have('soil')}）。</p>`+btn('till:'+i,'鋪土',have('soil')<2);
+else if(p.g<0)h='<p>土壤已備好，選一種種子。雨天會自動澆水。</p>'+CROP.map((c,k)=>btn(`plant:${i}:${k}`,`${I[c.seed][0]}（${have(c.seed)}）約 ${c.h} 小時`,!have(c.seed))).join('');
+else h=`<p>${I[c.out][0]}：生長 ${Math.floor(p.g/grow(p)*100)}%，${p.w>0?'土壤濕潤':'土壤乾燥，停止生長'}${S.wx==3?'（颱風中不生長）':''}</p>`+(p.g>=grow(p)?btn('harv:'+i,'收成'):btn('wat:'+i,`澆水（清水 ${have('water')}）`,!have('water')));
+open(`<h3>${i>3?'菜畦 '+(i-3):'菜圃 '+(i+1)}</h3>`+h)}
+function crop(c,i,k){const p=S.plots[i];
+if(c=='till'){if(p.s||have('soil')<2)return;pay({soil:2});p.s=1}
+else if(c=='plant'){const x=CROP[k];if(!x||p.g>=0||(i>3&&!p.s)||!have(x.seed))return;pay({[x.seed]:1});p.g=0;p.w=0;p.c=+k}
+else if(c=='wat'){if(p.g<0||!have('water'))return;pay({water:1});p.w=720}
+else{const x=CROP[p.c||0];if(p.g<grow(p))return;const left=add(S.bag,x.out,x.n);if(left==x.n)return msg('背包已滿');p.g=-1;p.w=0;S.cnt.harvest++;give(x.seed,R()<.5?2:1);log(`我收成了${I[x.out][0]} ×${x.n-left}，也留下了種子。`);msg(`${I[x.out][0]} +${x.n-left}`)}
+advance(5);sfx('get');save(1);plotMenu(i)}
+function dig(){if(S.sta<5)return msg('體力不足');if(add(S.bag,'soil',2)==2)return msg('背包已滿');S.sta-=5;advance(10);sfx('get');msg('培養土已挖取')}
 function fresh(){const n=[],k=['greens','greens','greens','branch','branch','branch','tree','tree','tree','ore','ore','scrapIron','scrapIron','water','junk','junk','junk'];k.forEach((t,i)=>n.push({k:t,x:3+(i*7)%13,y:3+(i*5+Math.floor(i/3))%13,cd:0}));
-return{v:1,q:0,fav:0,gd:0,bike:0,ride:0,ev:'',cnt:{gather:0,kill:0,harvest:0,search:0},pw:'',scene:'room',x:4,y:4,z:0,cx:0,t:480,wx:0,wxEnd:1440,hp:100,food:80,water:80,mind:80,sta:100,ill:0,barrel:-1,blds:BLD.map(()=>({n:0,at:0,hp:0})),door:100,dmax:100,chk:100,chkd:1,plots:FARM.plots.map(()=>({g:-1,w:0})),xp:{cook:0,make:0,fight:0},bag:Array(5).fill(null),prv:Array(20).fill(null),sh:Array(40).fill(null),furn:[],dur:{},nodes:n,mobs:[[14,6],[8,15],[16,16]].map(a=>({x:a[0],y:a[1],hp:40,cd:0,back:0})),log:['第 1 天，晴。我在一間陌生的空房間醒來。']}}
+return{v:1,q:0,fav:0,gd:0,bike:0,ride:0,ev:'',kit:0,pens:PEN.map(()=>({n:0,f:0,p:0,o:0})),cnt:{gather:0,kill:0,harvest:0,search:0},pw:'',scene:'room',x:4,y:4,z:0,cx:0,t:480,wx:0,wxEnd:1440,hp:100,food:80,water:80,mind:80,sta:100,ill:0,barrel:-1,blds:BLD.map(()=>({n:0,at:0,hp:0})),door:100,dmax:100,chk:100,chkd:1,plots:Array.from({length:8},()=>({g:-1,w:0,c:0,s:0})),xp:{cook:0,make:0,fight:0},bag:Array(5).fill(null),prv:Array(20).fill(null),sh:Array(40).fill(null),furn:[],dur:{},nodes:n,mobs:[[14,6],[8,15],[16,16]].map(a=>({x:a[0],y:a[1],hp:40,cd:0,back:0})),log:['第 1 天，晴。我在一間陌生的空房間醒來。']}}
 let S=fresh(),keys={},run=false,atk=0,move=null,hits=[],flash=0,parts=[],mt;
 const lv=k=>Math.min(20,1+Math.floor(Math.sqrt(S.xp[k]/20))),cl=v=>Math.max(0,Math.min(100,v)),day=()=>Math.floor(S.t/1440)+1;
 function msg(s){const m=$('msg');m.textContent=s;m.style.display='block';clearTimeout(mt);mt=setTimeout(()=>m.style.display='none',2600)}
@@ -76,8 +125,8 @@ function wear(id){S.dur[id]=(S.dur[id]||I[id][2])-1;if(!S.dur[id]){take(S.bag,id
 function doorTick(){if(S.t%60)return;const h=S.t/60%24,night=h>=20||h<6;
 if(S.door>0){if(R()<(night?.3:.06)*(S.wx==3?1.5:1)){S.door=Math.max(0,S.door-3-Math.floor(R()*(night?6:3)));if(S.scene!='out'){msg('大門傳來撞擊聲……');sfx('hit')}if(!S.door){log('大門被撞破了！必須盡快修復。');msg('大門被撞破了！')}}}
 else if(night){S.mind=cl(S.mind-3);if(S.scene=='hall'&&R()<.25){S.hp=cl(S.hp-6);flash=8;sfx('hurt');msg('闖進走廊的喪屍攻擊了你！')}}}
-function doorMenu(){const k=Math.round(S.chk/S.dmax*100);open(`<h3>避難所大門${S.dmax>100?'（已加固）':''}</h3><p>第 ${S.chkd} 天檢查時：耐久 ${S.chk}/${S.dmax}，${!S.chk?'已被撞破':k<35?'嚴重破損':k<70?'有明顯裂痕':'狀況良好'}。夜晚與颱風時較容易被撞。</p>`+btn('go','出門')+btn('chk','檢查（10 分鐘）')+btn('fix','修復 +25（木材 '+have('wood')+'/5）',S.chk>=S.dmax||!can({wood:5})||S.sta<5)+(S.dmax>100?'':btn('forti','加固上限 150（精鋼 '+have('steel')+'/2、木材 '+have('wood')+'/10）',!can({steel:2,wood:10})||S.sta<10)))}
-function advance(m){while(m-->0){S.t++;clock();farmTick();doorTick();S.food=cl(S.food-(S.ill?.06:.04));S.water=cl(S.water-.06*(S.wx==1?.995:1)*(S.furn.some(f=>f.id=='kettle')?.995:1));if(S.wx==0)S.mind=cl(S.mind+.02);if(S.t%1440>1200&&S.scene=='out')S.mind=cl(S.mind-.03);if(S.ill)S.ill--;if(!S.food)S.hp=cl(S.hp-.05);if(!S.water)S.hp=cl(S.hp-.1);
+function doorMenu(){const k=Math.round(S.chk/S.dmax*100);open(`<h3>避難所大門${S.dmax>100?'（已加固）':''}</h3><p>第 ${S.chkd} 天檢查時：耐久 ${S.chk}/${S.dmax}，${!S.chk?'已被撞破':k<35?'嚴重破損':k<70?'有明顯裂痕':'狀況良好'}。夜晚與颱風時較容易被撞。</p>`+btn('go','出門')+btn('ranch','前往養殖場')+btn('chk','檢查（10 分鐘）')+btn('fix','修復 +25（木材 '+have('wood')+'/5）',S.chk>=S.dmax||!can({wood:5})||S.sta<5)+(S.dmax>100?'':btn('forti','加固上限 150（精鋼 '+have('steel')+'/2、木材 '+have('wood')+'/10）',!can({steel:2,wood:10})||S.sta<10)))}
+function advance(m){while(m-->0){S.t++;clock();farmTick();ranchTick();doorTick();S.food=cl(S.food-(S.ill?.06:.04));S.water=cl(S.water-.06*(S.wx==1?.995:1)*(S.furn.some(f=>f.id=='kettle')?.995:1));if(S.wx==0)S.mind=cl(S.mind+.02);if(S.t%1440>1200&&S.scene=='out')S.mind=cl(S.mind-.03);if(S.ill)S.ill--;if(!S.food)S.hp=cl(S.hp-.05);if(!S.water)S.hp=cl(S.hp-.1);
 S.sta=cl(S.sta+(S.ill||S.food<30||S.water<30?.03:.08)*(.5+S.mind/200));
 if(S.t>=S.wxEnd){const r=R();S.wx=r<.45?0:r<.7?1:r<.9?2:3;S.wxEnd=S.t+720+Math.floor(R()*1440);msg('天氣轉為'+WX[S.wx])}
 for(const n of S.nodes)if(n.cd&&n.cd<=S.t)n.cd=0;for(const e of S.mobs)if(e.back&&e.back<=S.t){e.back=0;e.hp=40;e.x=14;e.y=14}}if(S.hp<=0)die()}
@@ -92,11 +141,11 @@ function craft(R_,t){open(`<h3>${t}</h3>`+Object.entries(R_).map(([id,r])=>`<p>$
 function sleepMenu(){open('<h3>睡覺（地板，效果較差）</h3>'+[1,4,8].map(h=>btn('sleep:'+h,h+' 小時')).join(''))}
 function pwAsk(mode){open(`<h3>${mode=='enter'?'輸入房門密碼':'設定 4 到 6 位數字密碼'}</h3><input id="pw" type="password" inputmode="numeric" maxlength="6">${btn('pw:'+mode,'確定')}`)}
 function enc(){return'YESTERDAY_SAVE_V1_'+btoa(unescape(encodeURIComponent(JSON.stringify(S))))}
-function dec(c){c=c.trim();if(!c.startsWith('YESTERDAY_SAVE_V1_'))throw 0;const d=JSON.parse(decodeURIComponent(escape(atob(c.slice(18))))),f=fresh();if(d.v!==1||!['room','hall','out'].includes(d.scene))throw 0;
+function dec(c){c=c.trim();if(!c.startsWith('YESTERDAY_SAVE_V1_'))throw 0;const d=JSON.parse(decodeURIComponent(escape(atob(c.slice(18))))),f=fresh();if(d.v!==1||!['room','hall','out','kitchen','ranch'].includes(d.scene))throw 0;
 for(const k in f){if(!(k in d))d[k]=f[k];if(typeof d[k]!=typeof f[k]||Array.isArray(f[k])!=Array.isArray(d[k])||(typeof f[k]=='number'&&!isFinite(d[k])))throw 0}
-for(const k of['bag','prv','sh'])if(d[k].length!=f[k].length||d[k].some(s=>s&&(!I[s[0]]||!(s[1]>0))))throw 0;if(d.furn.some(o=>!I[o.id]?.[3])||d.nodes.some(n=>!NODE[n.k]))throw 0;if(d.plots.length!=FARM.plots.length||d.plots.some(p=>!p||!isFinite(p.g)||!isFinite(p.w)))throw 0;if(d.blds.length!=BLD.length||d.blds.some(o=>!o||![o.n,o.at,o.hp].every(Number.isFinite)))throw 0;if(!Object.values(d.cnt).every(Number.isFinite)||!['','held',...Object.keys(EVT)].includes(d.ev))throw 0;d.cnt={...f.cnt,...d.cnt};return d}
+for(const k of['bag','prv','sh'])if(d[k].length!=f[k].length||d[k].some(s=>s&&(!I[s[0]]||!(s[1]>0))))throw 0;if(d.furn.some(o=>!I[o.id]?.[3])||d.nodes.some(n=>!NODE[n.k]))throw 0;while(d.plots.length==4||d.plots.length>4&&d.plots.length<8)d.plots.push({g:-1,w:0,c:0,s:0});if(d.plots.length!=8||d.plots.some(p=>p&&p.c&&!CROP[p.c])||d.plots.some(p=>!p||!isFinite(p.g)||!isFinite(p.w)))throw 0;if(d.blds.length!=BLD.length||d.blds.some(o=>!o||![o.n,o.at,o.hp].every(Number.isFinite)))throw 0;if(!Object.values(d.cnt).every(Number.isFinite)||!['','held',...Object.keys(EVT)].includes(d.ev))throw 0;d.cnt={...f.cnt,...d.cnt};if(d.pens.length!=PEN.length||d.pens.some(p=>!p||![p.n,p.f,p.p,p.o].every(Number.isFinite)))throw 0;return d}
 function save(quiet){try{localStorage.setItem(KEY,enc());quiet||msg('已存檔')}catch(e){quiet||msg('瀏覽器無法本地存檔，請改用匯出代碼')}}
-function load(){try{const c=localStorage.getItem(KEY);if(!c)return msg('沒有本地存檔');S=dec(c);close();msg('已讀取存檔')}catch(e){msg('本地存檔無法讀取')}}
+function load(){try{const c=localStorage.getItem(KEY);if(!c)return msg('沒有本地存檔');S=dec(c);kit();close();msg('已讀取存檔')}catch(e){msg('本地存檔無法讀取')}}
 const cells=f=>I[f.id][3]==2?[[f.x,f.y],f.r%2?[f.x,f.y+1]:[f.x+1,f.y]]:[[f.x,f.y]];
 function fits(f){return cells(f).every(([x,y])=>x>=0&&y>=0&&x<8&&y<8&&!(x==0&&y==0)&&!(x==7&&y==3)&&!(x==Math.round(S.x)&&y==Math.round(S.y))&&!S.furn.some(o=>o!==f&&cells(o).some(c=>c[0]==x&&c[1]==y)))}
 function A(a){const[c,p,q]=a.split(':');
@@ -105,17 +154,18 @@ if(c=='char')return open(`<h3>角色</h3>烹飪 ${lv('cook')} 級（經驗 ${S.x
 if(c=='craft')return craft(REC,'製作');if(c=='log')return open('<h3>日誌</h3>'+S.log.map(s=>`<p>${String(s).replace(/[<>&]/g,'')}</p>`).reverse().join(''));
 if(c=='save')return save();if(c=='load')return load();if(c=='exp')return open(`<h3>全選並複製保存</h3><textarea readonly onfocus="this.select()">${enc()}</textarea>`);
 if(c=='imp')return open('<h3>貼上存檔代碼</h3><textarea id="code"></textarea>'+btn('doimp','匯入'));
-if(c=='doimp'){try{S=dec($('code').value);close();save(1);msg('匯入成功')}catch(e){msg('代碼格式錯誤或資料不完整，目前進度未變更')}return}
-if(c=='reset')return open('<h3>確定刪除目前進度？</h3>'+btn('doreset','確定重置'));if(c=='doreset'){S=fresh();save(1);return close()}
+if(c=='doimp'){try{S=dec($('code').value);kit();close();save(1);msg('匯入成功')}catch(e){msg('代碼格式錯誤或資料不完整，目前進度未變更')}return}
+if(c=='reset')return open('<h3>確定刪除目前進度？</h3>'+btn('doreset','確定重置'));if(c=='doreset'){S=fresh();kit();save(1);return close()}
 if(c=='newpw')return pwAsk('set');
 if(c=='pw'){const v=$('pw').value;if(p=='enter'){if(v!==S.pw)return msg('密碼錯誤');S.scene='room';S.x=6;S.y=3}else{if(!/^\d{4,6}$/.test(v))return msg('請輸入 4 到 6 位數字');S.pw=v;if(p=='first'){S.scene='hall';S.z=0}msg('密碼已設定')}return close()}
 if(c=='sort'){S[p].sort((a,b)=>(b?1:0)-(a?1:0)||I[a[0]][0].localeCompare(I[b[0]][0],'zh-Hant'));return store()}
 if(c=='out'){const s=S[p][q];if(s){const left=add(S.bag,s[0],s[1]);if(left==s[1])msg('背包已滿');S[p][q]=left?[s[0],left]:null}return store()}
-if(c=='item'){const s=S.bag[p];if(!s)return;const id=s[0],room=S.scene=='room';return open(`<h3>${I[id][1]} ${I[id][0]} ×${s[1]}</h3>`+(['greens','water','soup'].includes(id)?btn('use:'+p,'食用／飲用'):'')+(I[id][3]&&room?btn('place:'+p,'放置在面前附近'):'')+(room?['prv','sh'].map(k=>btn(`in:${p}:${k}:1`,(k=='sh'?'共用':'私人')+'存 1')+btn(`in:${p}:${k}:99`,'整疊')).join(''):'')+btn('drop:'+p,'丟棄整疊'))}
+if(c=='item'){const s=S.bag[p];if(!s)return;const id=s[0],room=S.scene=='room';return open(`<h3>${I[id][1]} ${I[id][0]} ×${s[1]}</h3>`+(['greens','water','soup','omelet','stew','radish','tomato'].includes(id)?btn('use:'+p,'食用／飲用'):'')+(I[id][3]&&room?btn('place:'+p,'放置在面前附近'):'')+(room?['prv','sh'].map(k=>btn(`in:${p}:${k}:1`,(k=='sh'?'共用':'私人')+'存 1')+btn(`in:${p}:${k}:99`,'整疊')).join(''):'')+btn('drop:'+p,'丟棄整疊'))}
 if(c=='in'){const s=S.bag[p];if(s){const n=Math.min(+a.split(':')[3],s[1]),m=n-add(S[q],s[0],n);s[1]-=m;if(!s[1])S.bag[p]=null;if(!m)msg('倉庫已滿')}return store()}
 if(c=='drop'){S.bag[p]=null;return bag()}
 if(c=='npc')return npcMenu(true);if(c=='events')return eventMenu();if(['claim','gift','mend','evt'].includes(c))return story(c);
-if(c=='use'){const id=S.bag[p][0];take(S.bag,id,1);if(id=='water'){S.water=cl(S.water+25);if(R()<.2)S.ill=360}else{const tb=S.scene=='room'&&S.furn.some(f=>f.id=='table')?1.1:1;S.food=cl(S.food+(id=='soup'?35*tb:5*tb));S.sta=cl(S.sta+(id=='soup'?15:1));if(id=='soup')S.water=cl(S.water+10);else if(R()<.2){S.ill=360;msg('腸胃不適')}}return bag()}
+if(['pbuild','feed','take'].includes(c))return ranchAct(c,+p);
+if(c=='use'){const id=S.bag[p][0];take(S.bag,id,1);if(id=='water'){S.water=cl(S.water+25);if(R()<.2)S.ill=360}else{const tb=S.scene=='room'&&S.furn.some(f=>f.id=='table')?1.1:1;const v={soup:35,omelet:30,stew:55,radish:10,tomato:10}[id];S.food=cl(S.food+(v?v*tb:5*tb));S.sta=cl(S.sta+(v?15:1));if(id=='soup'||id=='stew')S.water=cl(S.water+10);if(!v&&R()<.2){S.ill=360;msg('腸胃不適')}}return bag()}
 if(c=='place'){const id=S.bag[p][0];for(let d=1;d<8;d++)for(let x=0;x<8;x++)for(let y=0;y<8;y++){const f={id,x,y,r:0};if(Math.hypot(x-S.x,y-S.y)<=d&&fits(f)){S.furn.push(f);take(S.bag,id,1);log('我在房間放置了'+I[id][0]+'。');return close()}}return msg('沒有可放置的空間')}
 if(c=='make'){const cook=!!COOK[p],r=cook?COOK[p]:REC[p];if(!can(r)||S.sta<5)return;const snap=JSON.stringify([S.bag,S.sh]);pay(r);if(add(S.bag,p,1)){[S.bag,S.sh]=JSON.parse(snap);return msg('背包已滿，材料未扣除')}S.sta-=5;sfx('make');advance(cook?20:30);log(`我做出了${I[p][0]}。`);gain(cook?'cook':'make',15);burst(innerWidth/2,innerHeight/2,'#e9b35f');return cook?craft(COOK,'廚房'):craft(REC,'製作')}
 if(c=='sleep'){for(let h=0;h<+p;h++){advance(60);const k=(S.food<20||S.water<20||S.ill?.4:1)*(S.furn.some(f=>f.id=='lamp')?1.01:1);S.sta=cl(S.sta+8*k);S.mind=cl(S.mind+4*k);S.hp=cl(S.hp+k)}log(`我睡了 ${p} 小時。`);save(1);return close()}
@@ -124,10 +174,7 @@ if(c=='cfg')return open(`<h3>設定</h3><p>音效音量（目前 ${CFG.vol?CFG.v
 if(c=='vol'){CFG.vol=+p;try{localStorage.setItem('yesterday_vol',p)}catch(e){}audio();sfx('get');return A('cfg')}
 if(c=='build'){if(S.barrel>=0||!can(FARM.cost))return;pay(FARM.cost);S.barrel=0;advance(30);sfx('make');log('我架起了一個雨水桶。');return barrelMenu()}
 if(c=='draw'){const n=Math.floor(S.barrel),got=n-add(S.bag,'water',n);S.barrel-=got;msg(got?'清水 +'+got:'背包已滿');if(got)sfx('get');return barrelMenu()}
-if(c=='plant'||c=='wat'||c=='harv'){const o=S.plots[p],need=c=='plant'?'greens':'water';
-if(c=='harv'){if(o.g<FARM.grow)return;const left=add(S.bag,'greens',FARM.yield);if(left==FARM.yield)return msg('背包已滿');o.g=-1;o.w=0;S.cnt.harvest++;log(`我收成了野菜 ×${FARM.yield-left}。`);msg('野菜 +'+(FARM.yield-left))}
-else{if(!have(need)||(c=='plant')!=(o.g<0))return;pay({[need]:1});if(c=='plant'){o.g=0;o.w=0}else o.w=720}
-advance(5);sfx('get');return plotMenu(+p)}
+if(['till','plant','wat','harv'].includes(c))return crop(c,+p,q);
 if(c=='go'){S.scene='out';S.x=S.y=2;return close()}
 if(c=='chk'||c=='fix'||c=='forti'){if(c=='fix'){if(!can({wood:5})||S.sta<5||S.door>=S.dmax)return;pay({wood:5});S.sta-=5;advance(20);S.door=Math.min(S.dmax,S.door+25);sfx('make');log('我修補了大門。')}else if(c=='forti'){if(S.dmax>100||!can({steel:2,wood:10})||S.sta<10)return;pay({steel:2,wood:10});S.sta-=10;advance(60);S.dmax=150;S.door=Math.min(150,S.door+50);sfx('make');log('我用精鋼零件加固了大門。')}else advance(10);S.chk=S.door;S.chkd=day();return doorMenu()}
 if(c=='seek'||c=='hit'||c=='flee')return explore(c,+p);
@@ -138,11 +185,12 @@ if(c=='pick'){if(add(S.bag,f.id,1))return msg('背包已滿');S.furn.splice(p,1)
 function furnMenu(i){const f=S.furn[i];open(`<h3>${I[f.id][0]}</h3>`+btn('mv:'+i,'移動')+btn('rot:'+i,'旋轉')+btn('pick:'+i,'拆除收回')+(f.id=='chair'?btn('sit','坐下休息一小時'):''))}
 function burst(x,y,c){for(let i=0;i<14;i++)parts.push({x,y,c,a:R()*6-3,b:R()*6-4,l:30})}
 function near(){if(S.scene=='room'){const d=(x,y)=>Math.hypot(S.x-x,S.y-y);if(d(0,0)<1.5)return['倉庫',store];if(d(7,3)<1.2)return['房門（前往走廊）',()=>{if(!S.pw)return pwAsk('first');S.scene='hall';S.z=0}];const i=S.furn.findIndex(f=>cells(f).some(c=>d(...c)<1.3));if(i>=0)return[I[S.furn[i].id][0],()=>furnMenu(i)];return['地板（睡覺）',sleepMenu]}
-if(S.scene=='out'){if(Math.hypot(S.x-1,S.y-1)<1.5)return['避難所大門',()=>{S.scene='hall';S.z=7}];const at=([x,y])=>Math.hypot(S.x-x,S.y-y),i=FARM.plots.findIndex(q=>at(q)<.6);if(i>=0)return['菜圃',()=>plotMenu(i)];if(at([BIKE.x,BIKE.y])<1.2)return['腳踏車',bikeMenu];if(at(FARM.barrel)<1.2)return['雨水桶',barrelMenu];const n=S.nodes.find(n=>!n.cd&&Math.hypot(S.x-n.x,S.y-n.y)<1.3);if(n)return['採集 '+NODE[n.k][0],()=>gather(n)];const b=nearBld();return b<0?null:['進入'+BLD[b].n,()=>bldMenu(b)]}
-const d=DOOR.find(d=>Math.abs(d[2]-S.z-2.5)<1);return d?[d[0],d[3]]:null}
-function gather(n){const[ic,id,q,tool]=NODE[n.k];if(S.sta<6)return msg('體力不足');if(tool&&!count(tool)&&!(tool=='kettle'&&S.furn.some(f=>f.id=='kettle')))return msg('需要'+I[tool][0]);const got=id||roll('junk'),left=add(S.bag,got,q);if(left==q)return msg('背包已滿，無法拾取');S.sta-=6;n.cd=S.t+720;S.cnt.gather++;advance(10);if(tool&&I[tool][2])wear(tool);sfx('get');log(`我採集了${I[got][0]} ×${q-left}。`);msg(`${RARE[got]||''}${I[got][0]} +${q-left}`);if(n.k=='ore'&&R()<.04&&!add(S.bag,'steel',1)){log('我在礦石堆裡發現了精鋼零件。');msg('極稀有！精鋼零件 +1')}burst(innerWidth/2,innerHeight/2,'#9fc27a')}
+if(SPOT[S.scene]){const o=spot();return o?[o[2],o[4]]:null}
+if(S.scene=='out'){if(Math.hypot(S.x-4,S.y-2)<1.2)return['養殖場',()=>{rf='out';S.scene='ranch';S.x=5;S.y=8;S.ride=0}];if(Math.hypot(S.x-1,S.y-1)<1.5)return['避難所大門',()=>{S.scene='hall';S.z=7}];const at=([x,y])=>Math.hypot(S.x-x,S.y-y),i=FARM.plots.findIndex(q=>at(q)<.6);if(i>=0)return['菜圃',()=>plotMenu(i)];if(at([BIKE.x,BIKE.y])<1.2)return['腳踏車',bikeMenu];if(at(FARM.barrel)<1.2)return['雨水桶',barrelMenu];const n=S.nodes.find(n=>!n.cd&&Math.hypot(S.x-n.x,S.y-n.y)<1.3);if(n)return['採集 '+NODE[n.k][0],()=>gather(n)];const b=nearBld();return b<0?null:['進入'+BLD[b].n,()=>bldMenu(b)]}
+const gap=d=>Math.abs(d[2]-S.z-2.5),d=DOOR.filter(d=>gap(d)<1).sort((a,b)=>gap(a)-gap(b))[0];return d?[d[0],d[3]]:null}
+function gather(n){const[ic,id,q,tool]=NODE[n.k];if(S.sta<6)return msg('體力不足');if(tool&&!count(tool)&&!(tool=='kettle'&&S.furn.some(f=>f.id=='kettle')))return msg('需要'+I[tool][0]);const got=id||roll(n.k=='wild'?'wild':'junk'),left=add(S.bag,got,q);if(left==q)return msg('背包已滿，無法拾取');S.sta-=6;n.cd=S.t+720;S.cnt.gather++;advance(10);if(tool&&I[tool][2])wear(tool);sfx('get');log(`我採集了${I[got][0]} ×${q-left}。`);msg(`${RARE[got]||''}${I[got][0]} +${q-left}`);if(n.k=='greens'&&R()<.35&&!add(S.bag,'seed_g',1)){log('我在野菜叢裡找到野菜種子。');msg('野菜 +'+(q-left)+'、野菜種子 +1')}if(n.k=='ore'&&R()<.04&&!add(S.bag,'steel',1)){log('我在礦石堆裡發現了精鋼零件。');msg('極稀有！精鋼零件 +1')}burst(innerWidth/2,innerHeight/2,'#9fc27a')}
 function attack(){if(S.scene!='out'||busy()||Date.now()<atk)return;if(S.sta<4)return msg('體力不足');atk=Date.now()+700;S.sta-=4;const e=S.mobs.find(e=>!e.back&&Math.hypot(e.x-S.x,e.y-S.y)<1.5);if(!e)return;const k=count('knife');e.hp-=(k?16:7)+lv('fight');if(k)wear('knife');burst(innerWidth/2,innerHeight/2-20,'#c8574a');sfx('hit');if(e.hp<=0){e.back=S.t+1440;S.cnt.kill++;const d=roll('mob'),left=d?add(S.bag,d,1):0;log('我擊倒了一隻喪屍。'+(d&&!left?`撿到${I[d][0]}。`:''));gain('fight',20);if(left)msg('背包已滿，沒能撿起掉落物');else if(d)msg((RARE[d]||'')+I[d][0]+' +1（戰鬥經驗 +20）')}}
-const DOOR=[['自己的房間',-1,2.5,()=>pwAsk('enter')],['妃雪的房間（敲門）',1,4,()=>npcMenu()],['廚房',-1,6,()=>craft(COOK,'廚房')],['走廊桌椅（休息一小時）',1,7.5,()=>A('sit')],['大門（出門／檢查）',0,10,()=>doorMenu()]];
+const DOOR=[['自己的房間',-1,2.5,()=>pwAsk('enter')],['妃雪的房間（敲門）',1,4,()=>npcMenu()],['養殖場',1,5.6,()=>{rf='hall';S.scene='ranch';S.x=5;S.y=8;S.ride=0}],['廚房',-1,6,()=>{S.scene='kitchen';S.x=6;S.y=3}],['走廊桌椅（休息一小時）',1,7.5,()=>A('sit')],['大門（出門／檢查）',0,10,()=>doorMenu()]];
 function act(){if(busy())return;const n=near();n&&n[1]()}
 let W,H,TW,OX,OY;const size=()=>{C.width=W=innerWidth;C.height=H=innerHeight};onresize=size;size();
 const iso=(x,y)=>[OX+(x-y)*TW/2,OY+(x+y)*TW/4];
@@ -159,30 +207,31 @@ box(.1,.1,.8,.8,TW*.6,'#54707a');box(7.75,3,.25,1,TW*1.4,'#5b3b2b');
 [...S.furn].sort((a,b)=>a.x+a.y-b.x-b.y).forEach(f=>{const c=cells(f),w=c[1]&&c[1][0]>f.x?2:1,d=c[1]&&w==1?2:1,h={table:.35,chair:.25}[f.id];if(h){box(f.x+.1,f.y+.1,w-.2,d-.2,TW*h,'#a9784b');if(f.id=='chair'){const o=[[0,0],[0,0],[0,.65],[.65,0]][f.r];box(f.x+.1+o[0],f.y+.1+o[1],f.r%2?.15:.8,f.r%2?.8:.15,TW*.7,'#8d5f39')}}else{const p=iso(f.x+.5,f.y+.5);emo(I[f.id][1],p[0],p[1],TW*.55)}});
 const p=iso(S.x+.5,S.y+.5);man(p[0],p[1],'#3f6f86',walk)}
 else if(S.scene=='out'){TW=64;OX=W/2-(S.x-S.y)*32;OY=H/2-(S.x+S.y)*16;for(let x=0;x<20;x++)for(let y=0;y<20;y++)poly([iso(x,y),iso(x+1,y),iso(x+1,y+1),iso(x,y+1)],x==9||y==9?((x+y)%5?'#4c5050':'#424545'):(x*7+y*3)%5?'#59684a':'#516043');
-FARM.plots.forEach(([x,y],i)=>{const o=S.plots[i];box(x+.05,y+.05,.9,.9,6,o.w>0||S.wx>1?'#4a3526':'#7a5a3c');if(o.g>=0){const p=iso(x+.5,y+.5);emo(o.g>=FARM.grow?'🥬':o.g>FARM.grow/2?'🌿':'🌱',p[0],p[1]-4,24)}});
-const bk=S.bike&&S.ride?[S.x,S.y]:[BIKE.x,BIKE.y];const L=[[bk[0]+bk[1]+.1,()=>{const p=iso(bk[0]+.5,bk[1]+.5);emo(S.bike?'🚲':'🚲🔧',p[0],p[1]+4,30)}],[FARM.barrel[0]+FARM.barrel[1],()=>{const[x,y]=FARM.barrel,p=iso(x+.5,y+.5);if(S.barrel<0){box(x+.1,y+.1,.8,.8,4,'#8d8a7a')}else{box(x+.2,y+.2,.6,.6,34,'#7a5434');g.fillStyle='#6fb6d8';g.fillRect(p[0]-14,p[1]-48,28*S.barrel/FARM.cap,4)}}],[S.x+S.y,()=>{const p=iso(S.x+.5,S.y+.5);man(p[0],p[1],'#3f6f86',walk)}],[2,()=>box(0,0,1.5,1.5,70,'#66777a')]];
+FARM.plots.forEach(([x,y],i)=>{const o=S.plots[i];box(x+.05,y+.05,.9,.9,6,o.w>0||S.wx>1?'#4a3526':'#7a5a3c');if(o.g>=0){const p=iso(x+.5,y+.5);emo(icon(o),p[0],p[1]-4,24)}});
+const bk=S.bike&&S.ride?[S.x,S.y]:[BIKE.x,BIKE.y];const L=[[6,()=>{const p=iso(4.5,2.5);box(4.1,2.1,.8,.8,20,'#8d5f39');emo('🐔',p[0],p[1]-22,22);emo('養殖場',p[0],p[1]-50,14)}],[bk[0]+bk[1]+.1,()=>{const p=iso(bk[0]+.5,bk[1]+.5);emo(S.bike?'🚲':'🚲🔧',p[0],p[1]+4,30)}],[FARM.barrel[0]+FARM.barrel[1],()=>{const[x,y]=FARM.barrel,p=iso(x+.5,y+.5);if(S.barrel<0){box(x+.1,y+.1,.8,.8,4,'#8d8a7a')}else{box(x+.2,y+.2,.6,.6,34,'#7a5434');g.fillStyle='#6fb6d8';g.fillRect(p[0]-14,p[1]-48,28*S.barrel/FARM.cap,4)}}],[S.x+S.y,()=>{const p=iso(S.x+.5,S.y+.5);man(p[0],p[1],'#3f6f86',walk)}],[2,()=>box(0,0,1.5,1.5,70,'#66777a')]];
 BLD.forEach(({n,x,y,c,d})=>L.push([x+y+2,()=>{box(x,y,2,1.5,80,c);const p=iso(x+1,y+.75);emo(n+' '+'💀'.repeat(d),p[0],p[1]-92,14)}]));
-S.nodes.forEach(n=>n.cd||L.push([n.x+n.y,()=>{const p=iso(n.x+.5,n.y+.5);emo(NODE[n.k][0],p[0],p[1],n.k=='tree'?52:28)}]));
+S.nodes.forEach(n=>n.cd||L.push([n.x+n.y,()=>{const p=iso(n.x+.5,n.y+.5);emo(NODE[n.k][0],p[0],p[1],n.k=='tree'?52:28);if(n.k=='wild')emo('野生植株',p[0],p[1]-32,12)}]));
 S.mobs.forEach(e=>e.back||L.push([e.x+e.y,()=>{const p=iso(e.x+.5,e.y+.5);man(p[0],p[1],'#6e7f3c',1);g.fillStyle='#c8574a';g.fillRect(p[0]-20,p[1]-52,e.hp,4)}]));
 L.sort((a,b)=>a[0]-b[0]).forEach(o=>o[1]())}
+else if(SPOT[S.scene])drawSpot(walk);
 else{const F=Math.min(W,H)*.55,bob=walk?Math.sin(Date.now()/90)*4:0,P=(x,y,d)=>[W/2+(x-S.cx)*F/d,H/2+y*F/d+bob],end=Math.max(1,10-S.z);
 const q=(a,c)=>poly(a.map(v=>P(...v)),c);
 for(let d=end;d>.6;d-=.5){const e=Math.max(.6,d-.5),s=Math.floor((d+S.z)*2)%2;q([[-2,1.2,d],[2,1.2,d],[2,1.2,e],[-2,1.2,e]],s?'#5d4a3c':'#554337');q([[-2,-1.4,d],[2,-1.4,d],[2,-1.4,e],[-2,-1.4,e]],s?'#35424a':'#313d45');for(const x of[-2,2])q([[x,-1.4,d],[x,1.2,d],[x,1.2,e],[x,-1.4,e]],s?'#687670':'#64726c')}
 q([[-2,-1.4,end],[2,-1.4,end],[2,1.2,end],[-2,1.2,end]],'#4a5756');
-[...DOOR].reverse().forEach(([name,side,z,fn])=>{const d=z-S.z;if(d<1)return;const x=side*2,pts=side?[[x,-.7,d+.6],[x,1.2,d+.6],[x,1.2,Math.max(.7,d-.6)],[x,-.7,Math.max(.7,d-.6)]]:[[-.7,-.7,d],[-.7,1.2,d],[.7,1.2,d],[.7,-.7,d]];const s=pts.map(v=>P(...v));poly(s,name.includes('桌椅')?'#a9784b':name.includes('妃雪')?'#8b4f5c':name=='廚房'?'#a88a4e':side?'#3f6f86':'#4d5a5f');hits.push([g.getLineDash&&s,fn,d]);const l=P(x*.9,-.85,d);g.font='14px serif';g.textAlign='center';g.fillStyle='#fff';g.fillText(name.split('（')[0],...l)})}
+[...DOOR].reverse().forEach(([name,side,z,fn])=>{const d=z-S.z;if(d<1)return;const x=side*2,pts=side?[[x,-.7,d+.6],[x,1.2,d+.6],[x,1.2,Math.max(.7,d-.6)],[x,-.7,Math.max(.7,d-.6)]]:[[-.7,-.7,d],[-.7,1.2,d],[.7,1.2,d],[.7,-.7,d]];const s=pts.map(v=>P(...v));poly(s,name=='養殖場'?'#6f8f4e':name.includes('桌椅')?'#a9784b':name.includes('妃雪')?'#8b4f5c':name=='廚房'?'#a88a4e':side?'#3f6f86':'#4d5a5f');hits.push([g.getLineDash&&s,fn,d]);const l=P(x*.9,-.85,d);g.font='14px serif';g.textAlign='center';g.fillStyle='#fff';g.fillText(name.split('（')[0],...l)})}
 const lit=S.scene=='room'&&S.furn.some(f=>f.id=='lamp');g.fillStyle=`rgba(6,10,28,${lit?dark*.4:dark+(S.wx?.1:0)})`;g.fillRect(0,0,W,H);
-if(S.scene=='out'&&S.wx>1){g.strokeStyle='#bcd8ee88';g.beginPath();for(let i=0;i<(S.wx==3?300:110);i++){const x=R()*W,y=R()*H;g.moveTo(x,y);g.lineTo(x-(S.wx==3?14:3),y+14)}g.stroke()}
+if((S.scene=='out'||S.scene=='ranch')&&S.wx>1){g.strokeStyle='#bcd8ee88';g.beginPath();for(let i=0;i<(S.wx==3?300:110);i++){const x=R()*W,y=R()*H;g.moveTo(x,y);g.lineTo(x-(S.wx==3?14:3),y+14)}g.stroke()}
 parts=parts.filter(p=>p.l-->0);for(const p of parts){p.x+=p.a;p.y+=p.b+=.2;g.fillStyle=p.c;g.fillRect(p.x,p.y,4,4)}
 if(flash-->0){g.fillStyle='#a0202055';g.fillRect(0,0,W,H)}}
-function hud(){if(rain)rain.gain.value=S.wx>1?CFG.vol*(S.scene=='out'?(S.wx==3?.2:.1):.03):0;$('st').innerHTML=[['生命','hp'],['體力','sta'],['飽食','food'],['水分','water'],['精神','mind']].map(([n,k])=>`<div class="b">${n}<i><s style="width:${S[k]}%"></s></i>${Math.round(S[k])}</div>`).join('');
-const m=Math.floor(S.t%1440);$('tm').innerHTML=`第 ${day()} 天 星期${'一二三四五六日'[(day()-1)%7]}<br>${String(m/60|0).padStart(2,0)}:${String(m%60).padStart(2,0)} ${WX[S.wx]}<br>${{room:'自己的房間',hall:'走廊',out:'避難所周圍'}[S.scene]}${S.ill?'<br>腸胃不適':''}`;
+function hud(){if(rain)rain.gain.value=S.wx>1?CFG.vol*(S.scene=='out'||S.scene=='ranch'?(S.wx==3?.2:.1):.03):0;$('st').innerHTML=[['生命','hp'],['體力','sta'],['飽食','food'],['水分','water'],['精神','mind']].map(([n,k])=>`<div class="b">${n}<i><s style="width:${S[k]}%"></s></i>${Math.round(S[k])}</div>`).join('');
+const m=Math.floor(S.t%1440);$('tm').innerHTML=`第 ${day()} 天 星期${'一二三四五六日'[(day()-1)%7]}<br>${String(m/60|0).padStart(2,0)}:${String(m%60).padStart(2,0)} ${WX[S.wx]}<br>${{room:'自己的房間',hall:'走廊',out:'避難所周圍',kitchen:'廚房',ranch:'養殖場'}[S.scene]}${S.ill?'<br>腸胃不適':''}`;
 const n=near(),h=(n?'E：'+n[0]:'WASD／方向鍵移動')+'<br>'+S.bag.map((s,i)=>btn('item:'+i,s?I[s[0]][1]+s[1]:'空',!s)).join('');if($('bot').h!==h)$('bot').innerHTML=$('bot').h=h}
 let last=performance.now(),sec=0,auto=0;
 function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;let walk=0;
 if(!busy()){sec+=dt;auto+=dt;if(sec>=1){sec--;advance(1)}if(auto>20){auto=0;save(1)}
 const dx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),dy=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);walk=dx||dy;
 const riding=S.ride&&S.scene=='out'&&S.wx!=3,fast=!riding&&(keys.shift||run)&&S.sta>1;if(walk&&fast)S.sta=cl(S.sta-dt*3);const v=dt*(riding?6:fast?4.5:2.8)*(S.mind<30?.7:1)*(S.scene=='out'&&S.wx==3?.6:1);
-if(walk){if(S.scene=='hall'){S.z=Math.max(0,Math.min(8,S.z-dy*v));S.cx=Math.max(-1,Math.min(1,S.cx+dx*v*.6))}else{const max=S.scene=='room'?7:19,free=(x,y)=>x>=0&&y>=0&&x<=max&&y<=max&&!(S.scene=='room'&&(S.furn.some(f=>cells(f).some(c=>Math.hypot(c[0]-x,c[1]-y)<.6))||Math.hypot(x,y)<.7)),X=S.x+(dx+dy)*v*.7,Y=S.y+(dy-dx)*v*.7;if(free(X,S.y))S.x=X;if(free(S.x,Y))S.y=Y}}
+if(walk){if(S.scene=='hall'){S.z=Math.max(0,Math.min(8,S.z-dy*v));S.cx=Math.max(-1,Math.min(1,S.cx+dx*v*.6))}else{const z=SPOT[S.scene],mx=z?z.w:S.scene=='room'?7:19,my=z?z.h:mx,free=(x,y)=>x>=0&&y>=0&&x<=mx&&y<=my&&!(z&&blocked(x,y))&&!(S.scene=='room'&&(S.furn.some(f=>cells(f).some(c=>Math.hypot(c[0]-x,c[1]-y)<.6))||Math.hypot(x,y)<.7)),X=S.x+(dx+dy)*v*.7,Y=S.y+(dy-dx)*v*.7;if(free(X,S.y))S.x=X;if(free(S.x,Y))S.y=Y}}
 if(S.scene=='out'){const hr=S.t/60%24,night=hr<6||hr>19;for(const e of S.mobs){if(e.back)continue;const x=S.x-e.x,y=S.y-e.y,d=Math.hypot(x,y);if(d<(night?7:5)&&d>.9){const s=dt*(night?1.8:1.2)*(S.wx==3?1.3:1)/d;e.x+=x*s;e.y+=y*s}else if(d<=.9&&Date.now()>e.cd){e.cd=Date.now()+1500;S.hp=cl(S.hp-(S.wx==3?12:8));flash=8;sfx('hurt');if(R()<.1)S.ill=480;if(!S.hp)die()}}}}
 draw(walk);hud();requestAnimationFrame(loop)}
 onkeydown=e=>{if(/INPUT|TEXTAREA/.test(e.target.tagName))return;const k=e.key.toLowerCase();if(k=='escape')return busy()?close():A('menu');if(busy())return;keys[k]=1;if(k=='e')act();if(k=='f')attack();if(k=='r')ride();if(k=='i')bag();if(k=='c')A('char')};
@@ -190,9 +239,11 @@ onkeyup=e=>keys[e.key.toLowerCase()]=0;onblur=()=>keys={};
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)A(b.dataset.a)});
 C.onclick=e=>{const x=e.clientX,y=e.clientY;if(S.scene=='room'){const a=(x-OX)/(TW/2),b=(y-OY)/(TW/4),tx=Math.floor((a+b)/2),ty=Math.floor((b-a)/2);if(move){const o={x:move.x,y:move.y};move.x=tx;move.y=ty;if(!fits(move)){Object.assign(move,o);msg('該位置無法放置')}move=null;return}const i=S.furn.findIndex(f=>cells(f).some(c=>c[0]==tx&&c[1]==ty));if(i>=0)furnMenu(i);else if(tx==0&&ty==0)store();else if(tx==7&&ty==3){const n=near();n&&n[0].startsWith('房門')?n[1]():msg('走近房門再操作')}}
 else if(S.scene=='hall'){for(const[s,fn,d]of[...hits].reverse()){g.beginPath();s.forEach(p=>g.lineTo(...p));if(g.isPointInPath(x,y))return d<4?fn():msg('再走近一點')}}
+else if(SPOT[S.scene]){const o=SPOT[S.scene].list.find(o=>{const p=iso(o[0]+.5,o[1]+.5);return Math.hypot(p[0]-x,p[1]-TW*.4-y)<TW*.6});if(o)Math.hypot(o[0]-S.x,o[1]-S.y)<1.6?o[4]():msg('走近一點')}
 else{const n=S.nodes.find(n=>{const p=iso(n.x+.5,n.y+.5);return!n.cd&&Math.hypot(p[0]-x,p[1]-12-y)<28});if(n)Math.hypot(n.x-S.x,n.y-S.y)<1.3?gather(n):msg('再走近一點')}};
 [['',''],['w','▲'],['',''],['a','◀'],['',''],['d','▶'],['',''],['s','▼']].forEach(([k,l])=>{const b=document.createElement(k?'button':'span');b.textContent=l;if(k){b.onpointerdown=()=>keys[k]=1;b.onpointerup=b.onpointerleave=b.onpointercancel=()=>keys[k]=0}$('pad').appendChild(b)});
 [['互動',act],['攻擊',attack],['單車',ride],['奔跑',()=>{run=!run;msg(run?'奔跑開啟':'奔跑關閉')}],['背包',()=>bag()],['選單',()=>A('menu')]].forEach(([l,f])=>{const b=document.createElement('button');b.textContent=l;b.onclick=()=>{f();b.blur()};$('act').appendChild(b)});
 try{if(localStorage.getItem(KEY))load()}catch(e){}
+kit();
 onpagehide=()=>save(1);requestAnimationFrame(loop);
 </script></body></html>
